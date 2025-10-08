@@ -63,6 +63,8 @@ const Map: React.FC = () => {
     parking: '',
     distance: ''
   });
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
 
   const { toast } = useToast();
 
@@ -209,20 +211,24 @@ const Map: React.FC = () => {
 
     try {
       const layer = currentLayerRef.current;
-      const payload = {
-        description: formData.description.trim(),
-        name: formData.name.trim(),
-        views: formData.views,
-        ada: formData.adaAccessibility || null,
-        parking: Number.isFinite(+formData.parking) ? +formData.parking : 0,
-        distance: Number.isFinite(+formData.distance) ? +formData.distance : 0,
-        geometry: (layer as any).toGeoJSON().geometry
-      };
+      
+      // Prepare form data for multipart upload
+      const submitFormData = new FormData();
+      submitFormData.append('description', formData.description.trim());
+      submitFormData.append('name', formData.name.trim());
+      submitFormData.append('views', formData.views);
+      submitFormData.append('ada', formData.adaAccessibility || '');
+      submitFormData.append('parking', Number.isFinite(+formData.parking) ? formData.parking : '0');
+      submitFormData.append('distance', Number.isFinite(+formData.distance) ? formData.distance : '0');
+      submitFormData.append('geometry', JSON.stringify((layer as any).toGeoJSON().geometry));
+      
+      if (photo) {
+        submitFormData.append('photo', photo);
+      }
 
       const res = await fetch(`${API_BASE}/api/spots`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: submitFormData
       });
 
       const data = await res.json();
@@ -232,12 +238,12 @@ const Map: React.FC = () => {
 
       // Success: bind popup and show it immediately
       (layer as any).bindPopup(
-        `<b>${payload.description || 'Untitled spot'}</b><br>
-         By: ${payload.name || 'Anonymous'}<br>
-         Category: ${payload.views}<br>
-         ADA: ${payload.ada || '—'}<br>
-         Parking: ${payload.parking}<br>
-         Distance (mi): ${payload.distance}<br>
+        `<b>${formData.description || 'Untitled spot'}</b><br>
+         By: ${formData.name || 'Anonymous'}<br>
+         Category: ${formData.views}<br>
+         ADA: ${formData.adaAccessibility || '—'}<br>
+         Parking: ${formData.parking || '0'}<br>
+         Distance (mi): ${formData.distance || '0'}<br>
          <small>Saved as ID ${data.id}</small>`
       ).openPopup();
 
@@ -256,6 +262,8 @@ const Map: React.FC = () => {
         parking: '',
         distance: ''
       });
+      setPhoto(null);
+      setPreview(null);
       setShowForm(false);
       drawnItemsRef.current?.clearLayers();
       currentLayerRef.current = null;
@@ -283,6 +291,19 @@ const Map: React.FC = () => {
       parking: '',
       distance: ''
     });
+    setPhoto(null);
+    setPreview(null);
+  };
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    setPhoto(file);
+    if (file) {
+      const objectUrl = URL.createObjectURL(file);
+      setPreview(objectUrl);
+    } else {
+      setPreview(null);
+    }
   };
 
   return (
@@ -292,12 +313,12 @@ const Map: React.FC = () => {
       {/* Form Modal */}
       {showForm && (
         <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-[1000] flex items-center justify-center p-4">
-          <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto shadow-card">
-            <CardHeader>
+          <Card className="w-full max-w-md max-h-[90vh] flex flex-col shadow-card">
+            <CardHeader className="flex-shrink-0">
               <CardTitle className="font-display text-xl">Add Scenic Location</CardTitle>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={handleSubmit} className="space-y-4">
+            <CardContent className="flex-1 overflow-y-auto">
+              <form onSubmit={handleSubmit} id="scenic-form" className="space-y-4">
                 <div>
                   <Label htmlFor="description">Description *</Label>
                   <Input
@@ -380,16 +401,33 @@ const Map: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex gap-2 pt-4">
-                  <Button type="submit" className="flex-1" disabled={saving}>
-                    {saving ? 'Saving...' : 'Submit'}
-                  </Button>
-                  <Button type="button" variant="outline" onClick={handleCancel} className="flex-1" disabled={saving}>
-                    Cancel
-                  </Button>
+                <div>
+                  <Label htmlFor="photo">Photo</Label>
+                  <input
+                    id="photo"
+                    name="photo"
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  <p className="text-sm text-muted-foreground mt-1">Optional: Upload one image (max 10MB)</p>
+                  {preview && (
+                    <div className="mt-2">
+                      <img src={preview} alt="Preview" className="max-h-40 rounded border" />
+                    </div>
+                  )}
                 </div>
               </form>
             </CardContent>
+            <div className="flex gap-2 p-6 pt-4 border-t flex-shrink-0 bg-card">
+              <Button type="submit" form="scenic-form" className="flex-1" disabled={saving}>
+                {saving ? 'Saving...' : 'Submit'}
+              </Button>
+              <Button type="button" variant="outline" onClick={handleCancel} className="flex-1" disabled={saving}>
+                Cancel
+              </Button>
+            </div>
           </Card>
         </div>
       )}
